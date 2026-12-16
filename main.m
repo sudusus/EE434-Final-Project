@@ -1,5 +1,5 @@
 % ------------------------------------------------------------------------
-% Authors: A. Beverlin, 
+% Authors: A. Beverlin, P. Al-Atrash
 % Date: 12/17/26
 % Course: EE 434 - Signal Integrity
 % Assignment: Study of Multimode Propagation in Microstrip
