@@ -1,6 +1,5 @@
 function channelImpulse = hfss_channel_impulse(fileName, taperAmount)
 
-
 arguments (Input)
     fileName (1,1) string
     taperAmount (1,1) double = 1

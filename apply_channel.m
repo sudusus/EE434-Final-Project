@@ -1,4 +1,4 @@
-% APPLY_CHANNEL Applies the channel described by the impulse response to the
+%% APPLY_CHANNEL Applies the channel described by the impulse response to the
 % symbol stream via FFT-based linear convolution.
 
 function rxSymbols = apply_channel(channelImpulse, symbolStream)

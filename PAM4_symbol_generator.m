@@ -1,3 +1,7 @@
+%% PAM4_SYMBOL_GENERATOR generates a uniformly sampled discrete PAM4 waveform
+% with a defined transition time (fraction of UI), symbol rate, and number
+% of symbols. prbsOrder is sized to produce a non-repeating bit sequence.
+
 function symbolStream = PAM4_symbol_generator(transitionTime, ...
     symbolRate, symbols, samplePeriod)
 
@@ -20,7 +24,7 @@ totalTime    = symbols * symbolPeriod;
 % Exact uniform grid matching channelImpulse.Time step
 time = (0 : samplePeriod : totalTime - samplePeriod).';
 
-% Non-repeating PRBS bit sequence -> Gray-coded PAM4 levels
+% Non-repeating PRBS bit sequence
 numBits   = symbols * 2;
 prbsOrder = ceil(log2(numBits + 1));
 bitSeq    = prbs(prbsOrder, numBits);
