@@ -14,9 +14,9 @@
 clear all
 
 % S-parameters for channel and signal parameters
-channelPath = "./Sweep_DV3819.s6p";
+channelPath = "./Sweep_DV4210.s6p";
 transitionTime = 0.10;   % fraction of UI
-symbolRate     = 10e9;   % symbols/sec
+symbolRate     = 1e9;   % symbols/sec
 symbols        = 1000;
 samplePeriod   = 1e-12;  % seconds
 

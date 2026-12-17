@@ -33,7 +33,7 @@ samplesPerTrace = max(2, round(opts.TraceLengthUI * samplesPerUI));
 
 if opts.Plot
     figure;
-    eyediagram(x, samplesPerTrace);
+    eyediagram(x, samplesPerTrace, 2 * ui);
     title("PAM4 Eye Diagram");
     xlabel("Time");
     ylabel("Amplitude");
