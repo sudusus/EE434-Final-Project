@@ -10,6 +10,7 @@ arguments
     symbolRate (1,1) double {mustBePositive}
     opts.TraceLengthUI (1,1) double {mustBePositive} = 2
     opts.Plot (1,1) logical = true
+    opts.UpsampleFactor (1,1) double {mustBeInteger, mustBePositive} = 8
 end
 
 t = rxStream.Time(:);
@@ -19,30 +20,77 @@ if numel(t) < 2
     error("rxStream must contain at least two samples.");
 end
 
-% Force a uniform grid if needed
 dt = median(diff(t));
-if any(abs(diff(t) - dt) > 1e-9 * dt)
-    tUniform = (t(1):dt:t(end)).';
-    x = interp1(t, x, tUniform, "linear", "extrap");
-    t = tUniform;
-end
-
 ui = 1 / symbolRate;
 samplesPerUI = max(1, round(ui / dt));
+dtExact = ui / samplesPerUI;
+
+% Resample onto an exact integer-samples-per-UI grid to prevent clock slip
+if abs(dt - dtExact) > 1e-12 * dtExact || any(abs(diff(t) - dt) > 1e-9 * dt)
+    tUniform = (t(1) : dtExact : t(end)).';
+    x = interp1(t, x, tUniform, "pchip");
+    t = tUniform;
+    dt = dtExact;
+end
+
+% Rough level and threshold estimate to detect transitions for alignment
+sortedAll = sort(x);
+splitsAll = round(linspace(1, numel(sortedAll) + 1, 5));
+roughLevels = zeros(4, 1);
+for k = 1:4
+    idx = splitsAll(k):(splitsAll(k + 1) - 1);
+    roughLevels(k) = mean(sortedAll(idx));
+end
+roughThr = (roughLevels(1:end-1) + roughLevels(2:end)) / 2;
+
+% Find mean crossing offset modulo 1 UI to center the eye across channels
+allCrossings = [];
+for k = 1:3
+    allCrossings = [allCrossings; localCrossings(t, x, roughThr(k))]; %#ok<AGROW>
+end
+
+if ~isempty(allCrossings)
+    phase = 2 * pi * mod(allCrossings - t(1), ui) / ui;
+    meanDelay = mod(atan2(mean(sin(phase)), mean(cos(phase))) * ui / (2 * pi), ui);
+    offsetSamples = round(meanDelay / dt);
+else
+    offsetSamples = 0;
+end
+
+% Trim the front instead of circshift to align transitions without wrap-around
+xAligned = x(offsetSamples + 1 : end);
+tAligned = t(offsetSamples + 1 : end);
+
 samplesPerTrace = max(2, round(opts.TraceLengthUI * samplesPerUI));
 
 if opts.Plot
+    % Shift by an extra 0.5 UI (via trimming) so a full eye is centered at t = 0
+    shiftTotal = mod(offsetSamples - round(samplesPerUI / 2), samplesPerUI);
+    xPlot = x(shiftTotal + 1 : end);
+
+    % Drop any partial trailing trace so eyediagram gets whole traces only
+    nComplete = floor(numel(xPlot) / samplesPerTrace) * samplesPerTrace;
+    xPlot = xPlot(1 : nComplete);
+
+    % Bandlimited sinc interpolation for a smooth eye diagram
+    if opts.UpsampleFactor > 1
+        xPlot = sincUpsample(xPlot, opts.UpsampleFactor);
+        samplesPerTracePlot = samplesPerTrace * opts.UpsampleFactor;
+    else
+        samplesPerTracePlot = samplesPerTrace;
+    end
+
     figure;
-    eyediagram(x, samplesPerTrace, 2 * ui);
+    eyediagram(xPlot, samplesPerTracePlot, 2 * ui);
     title("PAM4 Eye Diagram");
     xlabel("Time");
     ylabel("Amplitude");
 end
 
 % Estimate PAM4 levels from samples near the center of each UI
-centerIdx = round(samplesPerUI / 2) : samplesPerUI : numel(x);
-centerIdx = centerIdx(centerIdx >= 1 & centerIdx <= numel(x));
-centerSamples = x(centerIdx);
+centerIdx = round(samplesPerUI / 2) : samplesPerUI : numel(xAligned);
+centerIdx = centerIdx(centerIdx >= 1 & centerIdx <= numel(xAligned));
+centerSamples = xAligned(centerIdx);
 
 if numel(centerSamples) < 4
     error("Not enough symbols to estimate PAM4 levels.");
@@ -66,12 +114,12 @@ eyeWidth = nan(3, 1);
 jitter = cell(3, 1);
 
 for k = 1:3
-    tc = localCrossings(t, x, thresholds(k));
+    tc = localCrossings(tAligned, xAligned, thresholds(k));
     if isempty(tc)
         continue
     end
 
-    ideal = round((tc - t(1)) / ui) * ui + t(1);
+    ideal = round((tc - tAligned(1)) / ui) * ui + tAligned(1);
     tie = tc - ideal;
 
     jitter{k} = tie;
@@ -93,9 +141,29 @@ metrics.eyeWidthUI = eyeWidth / ui;
 metrics.jitterRMS = jitterRMS;
 metrics.jitterPP = jitterPP;
 metrics.jitter = jitter;
-metrics.time = t;
-metrics.signal = x;
+metrics.time = tAligned;
+metrics.signal = xAligned;
 
+end
+
+function y = sincUpsample(x, L)
+    % Exact bandlimited sinc interpolation via FFT zero-padding.
+    N = numel(x);
+    X = fft(x);
+    M = N * L;
+    Y = zeros(M, 1);
+
+    half = floor(N / 2);
+    Y(1 : half + 1) = X(1 : half + 1);
+    Y(M - (N - half - 2) : M) = X(half + 2 : N);
+
+    % Split the Nyquist bin for even N to preserve Hermitian symmetry
+    if mod(N, 2) == 0
+        Y(half + 1) = Y(half + 1) / 2;
+        Y(M - half + 1) = X(half + 1) / 2;
+    end
+
+    y = real(ifft(Y)) * L;
 end
 
 function tc = localCrossings(t, x, thr)
